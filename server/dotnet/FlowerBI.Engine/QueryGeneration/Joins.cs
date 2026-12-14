@@ -197,6 +197,23 @@ public class Joins
             throw new FlowerBIException($"Could not connect tables: {string.Join(",", needed)}");
         }
 
+        // An associative table declares the relationship between the tables it associates, so
+        // where two or more of those are needed it is the route between them. Keeping it through
+        // the pruning below lets any other route between the same tables be removed as redundant,
+        // instead of surviving on a tie-break and being joined alongside it.
+        var bridges = reachable
+            .Where(x => !needed.Contains(x) && x.Value.Associative.Count() >= 2)
+            .Where(x =>
+                tables
+                    .GetLabelledArrows(x)
+                    .Count(a =>
+                        !a.Reverse
+                        && x.Value.Associative.Contains(a.Key)
+                        && needed.Contains(a.Table)
+                    ) >= 2
+            )
+            .ToHashSet();
+
         for (var repeat = true; repeat; )
         {
             repeat = false;
@@ -204,7 +221,7 @@ public class Joins
             foreach (var candidateForRemoval in reachable)
             {
                 // No need to try removing a table if we already know it's directly needed
-                if (needed.Contains(candidateForRemoval))
+                if (needed.Contains(candidateForRemoval) || bridges.Contains(candidateForRemoval))
                     continue;
 
                 // Try removing table t
